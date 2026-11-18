@@ -21,7 +21,7 @@ import { useDeathRecord } from "@/hooks/useDeathRecord";
 import { ageRoster, DEATH_CAUSE_ICON, DEATH_CAUSE_TITLE } from "@/lib/companionAging";
 import { applyQuestExp, applyBulkExp, nextExpToNext } from "@/lib/leveling";
 import { sumSabotage } from "@/lib/sabotageTotals";
-import { CompanionEncounterState, initializeEncounterState, updateEncounterState, completeEncounter, getTopAffinities, EncounterPreference } from "@/lib/companionEncounterSystem";
+import { calculateAffinityGains, CompanionEncounterState, initializeEncounterState, updateEncounterState, completeEncounter, getTopAffinities, EncounterPreference } from "@/lib/companionEncounterSystem";
 import RelationshipGraph, { BondSnapshot } from "@/components/RelationshipGraph";
 import { generateShopName } from "@/lib/skillGenerator";
 import { generateSummon } from "@/lib/summonGenerator";
@@ -2543,6 +2543,21 @@ Death occurred at: ${new Date().toLocaleString()}
             <span className="text-stat-increase">+{currentQuest.goldReward} gold</span>
             <span className="text-stat-increase">+{currentQuest.expReward} exp</span>
           </div>
+          {(() => {
+            let gains: Record<string, number> = {};
+            try { gains = currentQuest.rank ? calculateAffinityGains(currentQuest) : {}; } catch { gains = {}; }
+            const list = Object.entries(gains).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+            if (!list.length) return null;
+            return (
+              <div className="flex flex-wrap items-center gap-1 text-xs">
+                <Sparkles className="w-3 h-3 text-primary" />
+                <span className="text-muted-foreground">Companion:</span>
+                {list.map(([k, v]) => (
+                  <span key={k} className="rounded bg-background/60 px-1.5 py-0.5 text-stat-increase">+{Math.max(1, Math.round(v))} {k}</span>
+                ))}
+              </div>
+            );
+          })()}
           {lastPerformance && (
             <div className="text-xs text-muted-foreground text-center">
               Reward modifier: ×{lastPerformance.rewardMultiplier.toFixed(1)}
