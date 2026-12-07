@@ -57,6 +57,13 @@ import { useCompanionRoster } from "@/hooks/useCompanionRoster";
 import { computeOfflineProgress } from "@/lib/offlineProgress";
 import { getGameMode, CAMPAIGN_HEIR_GOAL } from "@/lib/gameMode";
 import { loadMorgueExport, morgueFileName, downloadMorgue, saveMorgueAs } from "@/lib/morgueExport";
+import LoveQuestPanel from "@/components/LoveQuestPanel";
+import LoveQuestCelebration from "@/components/LoveQuestCelebration";
+import {
+  advanceLoveQuestClock, buildLoveQuestTimeoutLog, canRecruitDuringLoveQuest, createLoveQuestState,
+  DYNASTY_HEIR_GOAL, getClassDestiny, getDynastyProgress, LoveQuestState,
+  prepareLoveSoulmate, rollLoveOverture,
+} from "@/lib/loveQuest";
 import { supabase } from "@/integrations/supabase/client";
 
 
@@ -92,8 +99,18 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
   const deathCauseRecord = deathCause;
   const fatalWoundRecord = fatalWound;
   const gameMode = getGameMode(worldData);
-  const [runEnd, setRunEnd] = useState<"death" | "victory" | null>(null);
+  const isLoveQuest = gameMode === "lovequest";
+  const [runEnd, setRunEnd] = useState<"death" | "victory" | "timeout" | null>(null);
   const victoryRef = useRef<() => void>(() => {});
+  const loveQuestTimeoutRef = useRef<() => void>(() => {});
+  const soulmateVictoryRef = useRef(false);
+  const [loveQuest, setLoveQuest] = useState<LoveQuestState>(() => ({
+    ...createLoveQuestState(worldData.loveQuestMinutes),
+    ...(savedData?.loveQuest || {}),
+  }));
+  const loveQuestRef = useRef(loveQuest);
+  loveQuestRef.current = loveQuest;
+  const [loveCelebration, setLoveCelebration] = useState<"soulmate" | "dynasty" | null>(null);
   const [character, setCharacter] = useState(() => savedData?.character || generateCharacter(worldData));
   const [travelState, setTravelState] = useState<TravelState>(() => savedData?.travelState || initializeTravelState(worldData, 1));
   const [currentQuest, setCurrentQuest] = useState<Quest>(() => savedData?.currentQuest || generateQuest(worldData, 1, savedData?.travelState, 0));
@@ -111,7 +128,12 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
     savedData?.simplifiedMode ?? userSettings.simplifiedByDefault
   );
 
-  const [companions, setCompanions] = useState<Companion[]>(() => savedData?.companions || []);
+  const [companions, setCompanions] = useState<Companion[]>(() => {
+    const savedCompanions: Companion[] = savedData?.companions || [];
+    return isLoveQuest && loveQuest.stage !== "succession" && savedCompanions[0]
+      ? [prepareLoveSoulmate(savedCompanions[0])]
+      : savedCompanions;
+  });
   const [treasure, setTreasure] = useState(savedData?.treasure || 0);
   const [shopName] = useState(savedData?.shopName || generateShopName());
   const [hasOffspring, setHasOffspring] = useState(savedData?.hasOffspring || false);
@@ -141,7 +163,9 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
   const [legendaryEvents, setLegendaryEvents] = useState<TickerEvent[]>([]);
   const [activeRepairQuest, setActiveRepairQuest] = useState<RepairQuest | null>(() => savedData?.activeRepairQuest || null);
   const [championsDefeated, setChampionsDefeated] = useState<number>(() => savedData?.championsDefeated || 0);
-  const [reserveCompanions, setReserveCompanions] = useState<Companion[]>(() => savedData?.reserveCompanions || []);
+  const [reserveCompanions, setReserveCompanions] = useState<Companion[]>(() =>
+    isLoveQuest && loveQuest.stage !== "succession" ? [] : savedData?.reserveCompanions || []
+  );
   const [uniqueHeirMothers, setUniqueHeirMothers] = useState<string[]>(() => savedData?.uniqueHeirMothers || []);
   const [favoriteCompanionName, setFavoriteCompanionName] = useState<string | null>(() => savedData?.favoriteCompanionName || null);
   const [rivalries, setRivalries] = useState<Rivalry[]>(() => savedData?.rivalries || []);
@@ -225,11 +249,30 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
   // per run, so it must read state from here instead of its closure — this
   // fixes the stale-closure bug where quests resolved with outdated companions,
   // stats or wounds and the interval was torn down/recreated on every change.
-  const tickStateRef = useRef({ stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, handleDeath: () => {} });
-  tickStateRef.current = { stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, handleDeath: () => handleDeathRef.current() };
+  const tickStateRef = useRef({ stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, loveQuest, handleDeath: () => {} });
+  tickStateRef.current = { stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, loveQuest, handleDeath: () => handleDeathRef.current() };
   const handleDeathRef = useRef<(cause?: DeathCause, wound?: Wound, killer?: string) => void>(() => {});
   const questProgressRef = useRef(0);
   questProgressRef.current = questProgress;
+
+  // LoveQuest uses active-play time only: leaving this screen or hiding the tab pauses it.
+  useEffect(() => {
+    if (!isLoveQuest || isDead) return;
+    let lastTick = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const elapsed = now - lastTick;
+      lastTick = now;
+      if (document.visibilityState !== "visible") return;
+      const current = loveQuestRef.current;
+      if (current.stage !== "skirmish") return;
+      const next = advanceLoveQuestClock(current, elapsed);
+      loveQuestRef.current = next;
+      setLoveQuest(next);
+      if (next.remainingMs <= 0) loveQuestTimeoutRef.current();
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isLoveQuest, isDead]);
 
   useEffect(() => {
     if (isDead) return;
@@ -238,7 +281,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
       const nextProgress = (() => {
         const prev = questProgressRef.current;
         if (prev >= 100) {
-          const { stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, handleDeath } = tickStateRef.current;
+          const { stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, loveQuest, handleDeath } = tickStateRef.current;
           // Game-over fates removed — the hero's saga is a perpetual motion machine.
           // Any dramatic "fate" rolls are logged as historical flavor instead of ending the run.
           
@@ -835,8 +878,30 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
             }
           }
           
+          // LoveQuest: the first completed companion quest produces the one and only fated recruit.
+          if (isLoveQuest && loveQuest.stage === "skirmish" && !loveQuest.soulmateName && companions.length === 0) {
+            const characterWithSkills = { ...character, skills: lifeSkills };
+            const generated = generateCompanion(worldData, characterWithSkills, [], fame, {
+              recentGrades, level: stats.level,
+              dangerLevel: (travelState?.currentRegion?.dangerLevel ?? 0) + (travelState?.currentArea?.dangerModifier ?? 0),
+            });
+            const fated = prepareLoveSoulmate(generated);
+            setCompanions([fated]);
+            const nextLove = { ...loveQuest, soulmateName: fated.name };
+            loveQuestRef.current = nextLove;
+            setLoveQuest(nextLove);
+            setCodex(prev => addDiscovery(prev, "companion", `${fated.name}_${fated.race}`, fated.name, fated.description,
+              { race: fated.race, class: fated.class, gender: fated.gender, alignment: fated.alignment, compatibility: fated.compatibility, loveQuest: true }));
+            setActivities(prev => trackActivity(prev, "relationship", `💘 Fated companion quest “${currentQuest.name}” revealed ${fated.name}; their Bond 10 cap is unlocked.`));
+            setLegendaryEvents(prev => [createLegendaryEvent(`💘 FATED ENCOUNTER: ${fated.name} is ${character.name}'s one possible soulmate!`), ...prev].slice(0, 5));
+            toast({ title: `💘 Fated Companion: ${fated.name}`, description: "Your only LoveQuest companion. Their path to Bond 10 is unlocked!", important: true, duration: 9000 });
+          }
+
           // Update encounter state with quest completion - companions earned through special encounters
           setEncounterState(prevEncounter => {
+            if (isLoveQuest && !canRecruitDuringLoveQuest(loveQuest.stage)) {
+              return { ...prevEncounter, activeEncounter: null, encounterProgress: 0 };
+            }
             const updatedEncounter = updateEncounterState(prevEncounter, currentQuest, companions.length, {
               activeFull: companions.length >= ACTIVE_COMPANION_SLOTS,
               reserveFull: companions.length >= ACTIVE_COMPANION_SLOTS && reserveCompanions.length >= RESERVE_COMPANION_SLOTS
@@ -923,8 +988,8 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
             return updatedEncounter;
           });
           
-          // === THREAT RESOLUTION === skills let the hero act before the knife finds him
-          {
+          // === THREAT RESOLUTION === the fated partner cannot be disposed of or replaced.
+          if (!isLoveQuest || canRecruitDuringLoveQuest(loveQuest.stage)) {
             const resArea = travelState?.currentArea?.name || "the wilds";
             const resDanger = (travelState?.currentRegion?.dangerLevel ?? 0) + (travelState?.currentArea?.dangerModifier ?? 0);
             const caps = getResolutionCapabilities(character, lifeSkills, stats, stats.level);
@@ -1157,6 +1222,44 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
               questsSinceInteraction: nextIgnored,
             };
           }));
+
+          // === LOVEQUEST OVERTURES === dates, gifts, shared quests and romance build the fated bond.
+          if (isLoveQuest && loveQuest.stage === "skirmish" && companions[0]) {
+            const fated = companions[0];
+            const overture = rollLoveOverture(fated.name, currentQuest.name, performance.grade, loveQuest.timeLimitMinutes);
+            setCompanions(comps => comps.map((comp, index) => {
+              if (index !== 0) return comp;
+              const relationship = Math.min(10, comp.relationship + overture.bondGain);
+              return { ...comp, relationship, relationshipName: getRelationshipName(relationship), questsSinceInteraction: 0 };
+            }));
+            const nextLove = { ...loveQuest, overtures: loveQuest.overtures + 1 };
+            loveQuestRef.current = nextLove;
+            setLoveQuest(nextLove);
+            setActivities(prev => trackActivity(prev, "relationship", `${overture.icon} ${overture.title}: ${overture.narrative} (+${overture.bondGain} bond)`));
+            toast({
+              title: `${overture.icon} ${overture.title} with ${fated.name}`,
+              description: <span className="text-stat-increase">{overture.narrative} (+{overture.bondGain} bond)</span>,
+              duration: 5000,
+            });
+          }
+
+          // === LOVE CAMPAIGN === the same soulmate can grow one 50-heir dynasty.
+          if (isLoveQuest && loveQuest.stage === "dynasty" && companions[0]?.relationship >= 10 &&
+              children.length < DYNASTY_HEIR_GOAL && Math.random() < 0.35) {
+            const fated = companions[0];
+            const child = generateChild(character.name, character.race, fated.name, fated.race);
+            setChildren(prev => [...prev, child]);
+            setHasOffspring(true);
+            if (children.length === 0) setOffspringData(child);
+            const dynastySize = children.length + 1;
+            setActivities(prev => trackActivity(prev, "relationship", `👑 Dynasty heir ${dynastySize}/${DYNASTY_HEIR_GOAL}: ${child.name}, child of ${character.name} and ${fated.name}.`));
+            toast({
+              title: `👶 Dynasty Heir ${dynastySize}/${DYNASTY_HEIR_GOAL}`,
+              description: `${child.name} joins the dynasty of ${character.name} and ${fated.name}.`,
+              important: dynastySize === DYNASTY_HEIR_GOAL,
+              duration: 6000,
+            });
+          }
           
           // === APOLOGY EVENTS — random repair opportunities for negative companions ===
           companions.forEach((comp) => {
@@ -1425,6 +1528,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
                 const tickDanger = (updatedTravel.currentRegion?.dangerLevel ?? 0) + (updatedTravel.currentArea?.dangerModifier ?? 0);
                 // Age active companions; remove dead; promote from reserve
                 setCompanions(prevActive => {
+                  if (isLoveQuest && !canRecruitDuringLoveQuest(loveQuest.stage)) return prevActive;
                   const { survivors, deaths } = ageRoster(prevActive, 1, tickDanger);
                   deaths.forEach(d => {
                     toast({
@@ -1489,7 +1593,10 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
         const live = tickStateRef.current;
         const areaSpeedEffects = getAreaEffects(live.travelState.currentArea.features);
         const speedMod = 1 + areaSpeedEffects.questSpeedMod; // negative questSpeedMod = faster
-        return prev + ((100 / live.currentQuest.duration) * 0.4) / Math.max(0.3, speedMod);
+        const lovePace = isLoveQuest && live.loveQuest.stage === "skirmish"
+          ? Math.max(1, Math.sqrt(360 / live.loveQuest.timeLimitMinutes) * 1.5)
+          : 1;
+        return prev + (((100 / live.currentQuest.duration) * 0.4 * lovePace) / Math.max(0.3, speedMod));
       })();
       questProgressRef.current = nextProgress;
       setQuestProgress(nextProgress);
@@ -1844,12 +1951,12 @@ Death occurred at: ${new Date().toLocaleString()}
     materials, lifeSkills, activities, monstersKilled, currentQuest, shopName, activeEffects,
     codex, combatLog, wounds, travelState, encounterState, activeRepairQuest, championsDefeated,
     simplifiedMode, fame, recentGrades, reserveCompanions, uniqueHeirMothers,
-    favoriteCompanionName, rivalries, bondHistory, runStats,
+    favoriteCompanionName, rivalries, bondHistory, runStats, loveQuest,
     characterName: character.name,
     level: stats.level,
   };
-  // Debounced (1s) save whenever meaningful progress changes.
-  const saveKey = `${stats.questsCompleted}|${stats.level}|${stats.gold}|${companions.length}|${currentQuest?.name}|${fame}`;
+  // Debounced (1s) save whenever meaningful progress changes; LoveQuest also saves its active-play clock.
+  const saveKey = `${stats.questsCompleted}|${stats.level}|${stats.gold}|${companions.length}|${currentQuest?.name}|${fame}|${loveQuest.stage}|${loveQuest.soulmateName}|${loveQuest.overtures}|${Math.ceil(loveQuest.remainingMs / 1000)}`;
   const performSave = useGameSave(saveSlot, saveSnapshot, isDead, saveKey);
   // Campaign deaths/victories free the slot; runs after the save hook's last flush.
   useEffect(() => {
@@ -1861,13 +1968,14 @@ Death occurred at: ${new Date().toLocaleString()}
     toast({ title: "Game Saved", description: `Saved to slot ${saveSlot}`, important: true });
   };
 
-  const handleContinueAsOffspring = () => {
-    if (!offspringData) return;
+  const handleContinueAsOffspring = (heirOverride?: ChildInfo) => {
+    const heir = heirOverride || offspringData;
+    if (!heir) return;
     
     // Generate child character starting at age 18
     const childCharacter = generateCharacter(worldData, { startingAge: 18 });
-    childCharacter.name = offspringData.name;
-    childCharacter.gender = offspringData.gender;
+    childCharacter.name = heir.name;
+    childCharacter.gender = heir.gender;
     // Child inherits a mix of parent races (display as primary race from player)
     childCharacter.race = character.race;
     
@@ -2022,6 +2130,10 @@ Death occurred at: ${new Date().toLocaleString()}
             break;
 
           case 'summon_companion': {
+            if (isLoveQuest && !canRecruitDuringLoveQuest(loveQuest.stage)) {
+              toast({ title: "💘 One heart, one fate", description: "LoveQuest allows only your original fated companion.", variant: "destructive" });
+              break;
+            }
             const activeFull = companions.length >= ACTIVE_COMPANION_SLOTS;
             const reserveFull = reserveCompanions.length >= RESERVE_COMPANION_SLOTS;
             if (activeFull && reserveFull) {

@@ -64,7 +64,7 @@ const SaveSlots = ({ onSlotSelect, onBack, isLoadingExisting = false }: SaveSlot
 
       {!isLoadingExisting && (
         <div className="text-xs text-muted-foreground bg-muted/50 border border-border rounded p-2">
-          Saves persist until your hero dies. Picking an occupied slot will ask before overwriting.
+          Saves persist until a run ends. Picking an occupied slot will ask before overwriting.
         </div>
       )}
 

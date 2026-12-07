@@ -3,9 +3,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { ChevronLeft, Star } from "lucide-react";
 import { GameMode, CAMPAIGN_HEIR_GOAL } from "@/lib/gameMode";
+import { DEFAULT_LOVE_QUEST_MINUTES, formatLoveQuestLimit, LOVE_QUEST_TIME_OPTIONS } from "@/lib/loveQuest";
 
 interface DifficultySelectorProps {
-  onSelect: (difficulty: number, mode: GameMode) => void;
+  onSelect: (difficulty: number, mode: GameMode, loveQuestMinutes?: number) => void;
   onBack: () => void;
 }
 
@@ -49,9 +50,11 @@ const difficulties = [
 
 export const DifficultySelector = ({ onSelect, onBack }: DifficultySelectorProps) => {
   const [mode, setMode] = useState<GameMode>("perpetual");
+  const [loveQuestMinutes, setLoveQuestMinutes] = useState<number>(DEFAULT_LOVE_QUEST_MINUTES);
   const modes: { id: GameMode; name: string; text: string }[] = [
     { id: "perpetual", name: "♾️ Perpetual", text: "Deaths become close calls in the history log. Endless heirs, never ends." },
     { id: "campaign", name: "🏆 Campaign", text: `Death is real and writes a full morgue file. Raise ${CAMPAIGN_HEIR_GOAL} heirs to win.` },
+    { id: "lovequest", name: "💘 LoveQuest", text: "A timed search for one Bond 10 soulmate, then an optional 50-heir Love Campaign." },
   ];
   return (
     <Card className="w-full">
@@ -81,10 +84,31 @@ export const DifficultySelector = ({ onSelect, onBack }: DifficultySelectorProps
             </button>
           ))}
         </div>
+        {mode === "lovequest" && (
+          <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-2">
+            <div>
+              <div className="text-sm font-semibold">Skirmish time limit</div>
+              <p className="text-xs text-muted-foreground">The countdown pauses whenever you leave the adventure. Bond 10 stops the clock.</p>
+            </div>
+            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="LoveQuest time limit">
+              {LOVE_QUEST_TIME_OPTIONS.map((minutes) => (
+                <button
+                  key={minutes}
+                  role="radio"
+                  aria-checked={loveQuestMinutes === minutes}
+                  onClick={() => setLoveQuestMinutes(minutes)}
+                  className={`rounded border px-2 py-2 text-xs font-medium ${loveQuestMinutes === minutes ? "border-primary bg-primary/15 text-primary" : "border-border"}`}
+                >
+                  {formatLoveQuestLimit(minutes)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {difficulties.map((diff) => (
           <button
             key={diff.level}
-            onClick={() => onSelect(diff.level, mode)}
+            onClick={() => onSelect(diff.level, mode, mode === "lovequest" ? loveQuestMinutes : undefined)}
             className="w-full p-4 rounded-lg border border-border hover:border-primary transition-all hover:bg-accent/50 text-left group"
           >
             <div className="flex items-start justify-between mb-2">

@@ -29,6 +29,7 @@ const Index = () => {
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [selectedDifficulty, setSelectedDifficulty] = useState<number>(2); // Default to Adventurer
   const [selectedMode, setSelectedMode] = useState<GameMode>("perpetual");
+  const [selectedLoveQuestMinutes, setSelectedLoveQuestMinutes] = useState<number>(30);
   const [worldData, setWorldData] = useState<WorldData | null>(null);
   const [isLoadingExisting, setIsLoadingExisting] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -106,14 +107,20 @@ const Index = () => {
     }
   };
 
-  const handleDifficultySelect = (difficulty: number, mode: GameMode) => {
+  const handleDifficultySelect = (difficulty: number, mode: GameMode, loveQuestMinutes?: number) => {
     setSelectedDifficulty(difficulty);
     setSelectedMode(mode);
+    if (loveQuestMinutes) setSelectedLoveQuestMinutes(loveQuestMinutes);
     setScreen("world");
   };
 
   const handleWorldGenerated = (world: any) => {
-    setWorldData({ ...world, difficulty: selectedDifficulty, gameMode: selectedMode });
+    setWorldData({
+      ...world,
+      difficulty: selectedDifficulty,
+      gameMode: selectedMode,
+      loveQuestMinutes: selectedMode === "lovequest" ? selectedLoveQuestMinutes : undefined,
+    });
     setScreen("game");
   };
 

@@ -15,7 +15,7 @@ export const saveMorgueExport = (v: MorgueAutoExport) => {
   try { localStorage.setItem(KEY, v); } catch { /* ignore */ }
 };
 
-export const morgueFileName = (heroName: string, kind: "death" | "victory") => {
+export const morgueFileName = (heroName: string, kind: "death" | "victory" | "timeout") => {
   const safe = heroName.replace(/[^\w-]+/g, "_").slice(0, 40) || "hero";
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   return `morgue_${kind}_${safe}_${stamp}.txt`;
