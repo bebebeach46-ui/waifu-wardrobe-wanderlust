@@ -23,6 +23,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           achieved_at?: string
           achievement_data?: Json | null
@@ -47,15 +48,16 @@ export type Database = {
           death_timestamp: string
           generation: number
           id: string
-          log_data: Json
+          log_data: NonNullable<Json>
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           character_name: string
           death_timestamp?: string
           generation?: number
           id?: string
-          log_data: Json
+          log_data: NonNullable<Json>
           user_id: string
         }
         Update: {
@@ -63,7 +65,7 @@ export type Database = {
           death_timestamp?: string
           generation?: number
           id?: string
-          log_data?: Json
+          log_data?: NonNullable<Json>
           user_id?: string
         }
         Relationships: []
@@ -78,6 +80,7 @@ export type Database = {
           username: string
           value: number
         }
+        ComputedFields: never
         Insert: {
           category: string
           id?: string
@@ -105,6 +108,7 @@ export type Database = {
           updated_at: string
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id: string
