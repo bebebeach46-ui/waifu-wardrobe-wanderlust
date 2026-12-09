@@ -55,7 +55,8 @@ const Index = () => {
   };
 
   const handleContinue = () => {
-    if (!hasSave) {
+    const saveNowExists = [1, 2, 3].some((slot) => !!localStorage.getItem(`quest-idle-slot-${slot}`));
+    if (!hasSave && !saveNowExists) {
       toast({
         title: "No adventures saved yet",
         description: "Start a new adventure first — it saves itself as you play.",
@@ -75,6 +76,7 @@ const Index = () => {
     setScreen("menu");
     setSelectedSlot(null);
     setWorldData(null);
+    setIsLoadingExisting(false);
   };
 
   const handleSlotSelect = (slot: number) => {

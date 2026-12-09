@@ -93,7 +93,7 @@ export const rollLoveOverture = (
 ): LoveOverture => {
   const template = overtureTemplates[Math.floor(random() * overtureTemplates.length)];
   // Short skirmishes compress romantic progress without changing longer campaigns.
-  const compression = Math.min(3, Math.sqrt(30 / Math.max(5, timeLimitMinutes)));
+  const compression = Math.max(1, Math.min(1.5, Math.sqrt(15 / Math.max(5, timeLimitMinutes))));
   const base = 0.25 + random() * 0.35 + Math.max(0, performanceGrade - 5) * 0.05;
   return {
     ...template,

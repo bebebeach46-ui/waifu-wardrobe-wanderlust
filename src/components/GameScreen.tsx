@@ -107,6 +107,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
   const [loveQuest, setLoveQuest] = useState<LoveQuestState>(() => ({
     ...createLoveQuestState(worldData.loveQuestMinutes),
     ...(savedData?.loveQuest || {}),
+    soulmateName: savedData?.loveQuest?.soulmateName || (isLoveQuest ? savedData?.companions?.[0]?.name || null : null),
   }));
   const loveQuestRef = useRef(loveQuest);
   loveQuestRef.current = loveQuest;
@@ -185,6 +186,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
   
   // Offline progress: fast-forward the quests completed while the tab was closed.
   useEffect(() => {
+    if (isLoveQuest && loveQuest.stage !== "succession") return;
     const offline = computeOfflineProgress(savedData);
     if (!offline) return;
     setStats((s: typeof stats) => {
@@ -1594,7 +1596,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
         const areaSpeedEffects = getAreaEffects(live.travelState.currentArea.features);
         const speedMod = 1 + areaSpeedEffects.questSpeedMod; // negative questSpeedMod = faster
         const lovePace = isLoveQuest && live.loveQuest.stage === "skirmish"
-          ? Math.max(1, Math.sqrt(360 / live.loveQuest.timeLimitMinutes) * 1.5)
+          ? Math.max(1, Math.sqrt(30 / live.loveQuest.timeLimitMinutes))
           : 1;
         return prev + (((100 / live.currentQuest.duration) * 0.4 * lovePace) / Math.max(0.3, speedMod));
       })();
@@ -1955,9 +1957,15 @@ Death occurred at: ${new Date().toLocaleString()}
     characterName: character.name,
     level: stats.level,
   };
-  // Debounced (1s) save whenever meaningful progress changes; LoveQuest also saves its active-play clock.
-  const saveKey = `${stats.questsCompleted}|${stats.level}|${stats.gold}|${companions.length}|${currentQuest?.name}|${fame}|${loveQuest.stage}|${loveQuest.soulmateName}|${loveQuest.overtures}|${Math.ceil(loveQuest.remainingMs / 1000)}`;
+  // Debounced quest/state save. The ticking clock deliberately stays out of this key,
+  // otherwise a one-second tick can indefinitely postpone the one-second debounce.
+  const saveKey = `${stats.questsCompleted}|${stats.level}|${stats.gold}|${companions.length}|${currentQuest?.name}|${fame}|${loveQuest.stage}|${loveQuest.soulmateName}|${loveQuest.overtures}`;
   const performSave = useGameSave(saveSlot, saveSnapshot, isDead, saveKey);
+  useEffect(() => {
+    if (!isLoveQuest || isDead) return;
+    const checkpoint = setInterval(performSave, 5000);
+    return () => clearInterval(checkpoint);
+  }, [isLoveQuest, isDead, performSave]);
   // Campaign deaths/victories free the slot; runs after the save hook's last flush.
   useEffect(() => {
     if (isDead) localStorage.removeItem(`quest-idle-slot-${saveSlot}`);
@@ -2029,7 +2037,7 @@ Death occurred at: ${new Date().toLocaleString()}
     
     toast({
       title: "A New Generation Begins",
-      description: `Playing as ${offspringData.name} (Age 18), Generation ${stats.generation + 1}`
+      description: `Playing as ${heir.name} (Age 18), Generation ${stats.generation + 1}`
     });
   };
   
@@ -2349,26 +2357,94 @@ Death occurred at: ${new Date().toLocaleString()}
       });
     }
   };
+
+  loveQuestTimeoutRef.current = () => {
+    const current = loveQuestRef.current;
+    if (!isLoveQuest || current.stage !== "skirmish") return;
+    setDeathLog(buildLoveQuestTimeoutLog(character.name, current.soulmateName, current.overtures));
+    setRunEnd("timeout");
+    setIsDead(true);
+  };
+
+  // Reaching Bond 10 by quests, gifts or overtures stops the clock and opens Part 2.
+  useEffect(() => {
+    const fated = companions[0];
+    if (!isLoveQuest || loveQuest.stage !== "skirmish" || !fated || fated.relationship < 10 || soulmateVictoryRef.current) return;
+    soulmateVictoryRef.current = true;
+    const next: LoveQuestState = { ...loveQuestRef.current, stage: "soulmate", soulmateName: fated.name };
+    loveQuestRef.current = next;
+    setLoveQuest(next);
+    if (!married) setMarried(fated);
+    if (children.length === 0) {
+      const child = generateChild(character.name, character.race, fated.name, fated.race);
+      setChildren([child]);
+      setOffspringData(child);
+      setHasOffspring(true);
+    }
+    setLoveCelebration("soulmate");
+    setLegendaryEvents(prev => [createLegendaryEvent(`💍 LOVEQUEST VICTORY: ${fated.name} is ${character.name}'s one true soulmate!`), ...prev].slice(0, 5));
+    setActivities(prev => trackActivity(prev, "relationship", `💍 LoveQuest victory: Bond 10 with ${fated.name}. The Love Campaign is now available.`));
+  }, [isLoveQuest, loveQuest.stage, companions, children.length, character.name, character.race, married]);
+
+  const handleBeginDynasty = () => {
+    const next: LoveQuestState = { ...loveQuestRef.current, stage: "dynasty" };
+    loveQuestRef.current = next;
+    setLoveQuest(next);
+    setLoveCelebration(null);
+    toast({ title: "👑 Love Campaign Begun", description: `Build a ${DYNASTY_HEIR_GOAL}-heir dynasty with ${companions[0]?.name || loveQuest.soulmateName}.`, important: true, duration: 8000 });
+  };
+
+  const dynastyProgress = getDynastyProgress(character.class, fame, stats.level, children.length);
+
+  const handleRetire = () => {
+    if (!dynastyProgress.canRetire || !children[0]) return;
+    setLoveCelebration("dynasty");
+  };
+
+  const handleBeginSuccession = () => {
+    const firstChild = children[0];
+    if (!dynastyProgress.canRetire || !firstChild) return;
+    const founderName = character.name;
+    const founderTitle = dynastyProgress.title;
+    handleContinueAsOffspring(firstChild);
+    setFame(0);
+    setRecentGrades([]);
+    const next: LoveQuestState = {
+      ...createLoveQuestState(loveQuest.timeLimitMinutes),
+      stage: "succession",
+      remainingMs: 0,
+      dynastyFounded: true,
+      founderName,
+      founderTitle,
+    };
+    loveQuestRef.current = next;
+    setLoveQuest(next);
+    setLoveCelebration(null);
+    toast({ title: `👑 Generation ${stats.generation + 1}: ${firstChild.name}`, description: "The first heir leaves home to carve their own path.", important: true, duration: 9000 });
+  };
   
   if (isDead) {
     const kind = runEnd ?? "death";
     const fileName = morgueFileName(character.name, kind);
+    const timedOut = kind === "timeout";
     return (
       <Card className="p-8 space-y-4 text-center">
-        {kind === "victory" ? <Crown className="w-16 h-16 mx-auto text-primary" /> : <Skull className="w-16 h-16 mx-auto text-destructive" />}
+        {kind === "victory" ? <Crown className="w-16 h-16 mx-auto text-primary" /> : timedOut ? <Heart className="w-16 h-16 mx-auto text-destructive" /> : <Skull className="w-16 h-16 mx-auto text-destructive" />}
         <h2 className={`text-2xl font-bold ${kind === "victory" ? "text-primary" : "text-destructive"}`}>
-          {kind === "victory" ? `Campaign Victory — ${CAMPAIGN_HEIR_GOAL} Heirs!` : "Game Over"}
+          {kind === "victory" ? `Campaign Victory — ${CAMPAIGN_HEIR_GOAL} Heirs!` : timedOut ? "LoveQuest — Time's Up" : "Game Over"}
         </h2>
         <p className="text-muted-foreground">
-          {loadMorgueExport() === "device" ? "Your morgue file was saved to this device." : "Save your morgue file below."}
+          {timedOut
+            ? "The skirmish ended before Bond 10. This save slot is free for another attempt."
+            : loadMorgueExport() === "device" ? "Your morgue file was saved to this device." : "Save your morgue file below."}
         </p>
         <div className="flex flex-wrap gap-2 justify-center">
           <Button size="sm" variant="secondary" onClick={() => downloadMorgue(deathLog, fileName)}>Download .txt</Button>
           <Button size="sm" variant="secondary" onClick={() => saveMorgueAs(deathLog, fileName)}>Save as…</Button>
-          <Button size="sm" variant="outline" onClick={() => { navigator.clipboard?.writeText(deathLog); toast({ title: "Morgue copied", important: true }); }}>Copy</Button>
+          <Button size="sm" variant="outline" onClick={() => { navigator.clipboard?.writeText(deathLog); toast({ title: timedOut ? "LoveQuest record copied" : "Morgue copied", important: true }); }}>Copy</Button>
         </div>
         {gameMode === "campaign" && (
-          <CampaignProgress kind={kind} run={runStats} heirs={children.length} companions={companions} reserve={reserveCompanions}
+          <CampaignProgress kind={kind === "victory" ? "victory" : "death"} run={runStats} heirs={children.length} companions={companions} reserve={reserveCompanions}
             fame={fame} quests={stats.questsCompleted} level={stats.level} championsDefeated={championsDefeated}
             killerName={kind === "death" ? killerName : null} />
         )}
@@ -2376,8 +2452,8 @@ Death occurred at: ${new Date().toLocaleString()}
           {deathLog}
         </pre>
         <div className="flex gap-2 justify-center">
-          {hasOffspring && kind === "death" && (
-            <Button onClick={handleContinueAsOffspring} variant="default">
+          {hasOffspring && offspringData && kind === "death" && (
+            <Button onClick={() => handleContinueAsOffspring()} variant="default">
               Continue as {offspringData.name}
             </Button>
           )}
@@ -2404,7 +2480,7 @@ Death occurred at: ${new Date().toLocaleString()}
       
       <div className="p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <Button variant="ghost" size="icon" onClick={onBack}>
+        <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back to menu">
           <ChevronLeft className="h-5 w-5" />
         </Button>
         <h2 className="text-xl font-bold">{worldData.name}</h2>
@@ -2459,6 +2535,19 @@ Death occurred at: ${new Date().toLocaleString()}
         </div>
         <Progress value={(stats.exp / stats.expToNext) * 100} className="h-2" />
       </div>
+
+      {isLoveQuest && (
+        <LoveQuestPanel
+          state={loveQuest}
+          soulmate={companions[0] || null}
+          children={children}
+          fame={fame}
+          level={stats.level}
+          className={character.class}
+          onBeginDynasty={handleBeginDynasty}
+          onRetire={handleRetire}
+        />
+      )}
 
       {/* Stats Summary - Always visible */}
       <div className="grid grid-cols-3 gap-2 text-sm">
@@ -2656,6 +2745,7 @@ Death occurred at: ${new Date().toLocaleString()}
             <span className="text-stat-increase">+{currentQuest.expReward} exp</span>
           </div>
           {(() => {
+            if (isLoveQuest && !canRecruitDuringLoveQuest(loveQuest.stage)) return null;
             let gains: Record<string, number> = {};
             try { gains = currentQuest.rank ? calculateAffinityGains(currentQuest) : {}; } catch { gains = {}; }
             const list = Object.entries(gains).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
@@ -2679,7 +2769,7 @@ Death occurred at: ${new Date().toLocaleString()}
       </div>
 
       {/* Companion Encounter System - Only in detailed mode */}
-      {!simplifiedMode && (companions.length < ACTIVE_COMPANION_SLOTS || reserveCompanions.length < RESERVE_COMPANION_SLOTS) && (
+      {!simplifiedMode && (!isLoveQuest || canRecruitDuringLoveQuest(loveQuest.stage)) && (companions.length < ACTIVE_COMPANION_SLOTS || reserveCompanions.length < RESERVE_COMPANION_SLOTS) && (
         <div className="space-y-2">
           <div className="text-sm font-semibold flex items-center gap-1">
             <Sparkles className="w-4 h-4" /> Companion Encounters
@@ -2870,7 +2960,9 @@ Death occurred at: ${new Date().toLocaleString()}
       {!simplifiedMode && companions.length > 0 && (
         <div className="space-y-2">
           <div className="text-sm font-semibold flex items-center gap-1">
-            <Heart className="w-4 h-4" /> Active Companions ({companions.length}/{ACTIVE_COMPANION_SLOTS}) · Reserve {reserveCompanions.length}/{RESERVE_COMPANION_SLOTS} · Lineages {children.length} ∞
+            <Heart className="w-4 h-4" /> {isLoveQuest && !canRecruitDuringLoveQuest(loveQuest.stage)
+              ? `Fated Companion (${companions.length}/1) · Dynasty ${Math.min(children.length, DYNASTY_HEIR_GOAL)}/${DYNASTY_HEIR_GOAL}`
+              : `Active Companions (${companions.length}/${ACTIVE_COMPANION_SLOTS}) · Reserve ${reserveCompanions.length}/${RESERVE_COMPANION_SLOTS} · Lineages ${children.length} ∞`}
           </div>
           <div className="space-y-2">
             {companions.map((comp, i) => {
@@ -3197,6 +3289,16 @@ Death occurred at: ${new Date().toLocaleString()}
           )}
         </>
       )}
+
+      <LoveQuestCelebration
+        kind={loveCelebration}
+        soulmate={companions[0] || null}
+        firstChild={children[0]}
+        classTitle={getClassDestiny(character.class).title}
+        onClose={() => setLoveCelebration(null)}
+        onBeginDynasty={handleBeginDynasty}
+        onBeginSuccession={handleBeginSuccession}
+      />
 
       <BondInterludeOverlay
         scene={interludeQueue[0] || null}
