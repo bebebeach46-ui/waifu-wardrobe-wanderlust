@@ -45,6 +45,13 @@ const difficulties = [
     description: "Brutal difficulty. Death lurks around every corner. For masochists only.",
     stars: 5,
     color: "text-red-500"
+  },
+  {
+    level: 6,
+    name: "CURSED",
+    description: "Curse of the Randoma. Any face, species, or bond rank may hide a Randoma. Fame draws their attention; genuine love or murderous sabotage may follow. Nothing is certain.",
+    stars: 6,
+    color: "text-destructive"
   }
 ];
 
@@ -117,7 +124,7 @@ export const DifficultySelector = ({ onSelect, onBack }: DifficultySelectorProps
                   {diff.name}
                 </h3>
                 <div className="flex gap-0.5 mt-1">
-                  {Array.from({ length: 5 }).map((_, i) => (
+                  {Array.from({ length: 6 }).map((_, i) => (
                     <Star
                       key={i}
                       className={`w-4 h-4 ${

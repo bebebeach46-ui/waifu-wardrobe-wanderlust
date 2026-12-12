@@ -1,9 +1,7 @@
-# LoveQuest roadmap
+# CURSED and Randoma
 
-- [x] Add LoveQuest mode and selectable 5-minute to 6-hour skirmish timers; countdown runs only during active play.
-- [x] Guarantee one cap-unlocked soulmate from the first companion encounter; block all later recruits.
-- [x] Add romantic overtures and Bond 10 skirmish victory with transition into Love Campaign.
-- [x] Add class-standing and retirement-level requirements, 50-heir dynasty progress, and first-child succession.
-- [x] Persist all LoveQuest state and show timer/objective progress in the adventure UI.
-- [x] Add focused rule tests and verify the main flow in the browser.
-- [x] Restrict public read access flagged on profiles and death logs without breaking leaderboards; security rescan confirmed both findings resolved.
+- [ ] Add sixth difficulty with consistent risk, rewards, status duration, and labels.
+- [ ] Add disguised Randoma recruitment influenced by fame, performance, zones, wealth, level, class, and companions.
+- [ ] Add ambiguous clues and genuine bond development while preserving negative-bond sabotage and murder risks.
+- [ ] Keep identities uncertain in all displays and exports; persist their hidden state with companions.
+- [ ] Add rule tests and verify CURSED selection, gameplay, and save recall.

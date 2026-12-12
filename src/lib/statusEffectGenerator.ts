@@ -42,7 +42,7 @@ const goodEffects: Omit<StatusEffect, 'duration'>[] = [
 ];
 
 // Difficulty scaling for status effect durations
-// Index 0 unused, 1-5 for difficulty levels
+// Index 0 unused, 1-6 for difficulty levels
 // [buffMultiplier, debuffMultiplier]
 const difficultyDurationScaling: Record<number, { buff: number; debuff: number }> = {
   1: { buff: 2.0, debuff: 0.5 },   // Basic: buffs last 2x, debuffs half
@@ -50,6 +50,7 @@ const difficultyDurationScaling: Record<number, { buff: number; debuff: number }
   3: { buff: 1.0, debuff: 1.0 },    // Hero: baseline
   4: { buff: 0.6, debuff: 1.5 },    // Legendary: buffs shorter, debuffs persist
   5: { buff: 0.3, debuff: 2.5 },    // Impossible: buffs nearly instant, debuffs linger
+  6: { buff: 0.15, debuff: 4.0 },   // CURSED: fleeting blessings, persistent curses
 };
 
 export const calculateEffectDuration = (type: 'good' | 'bad', difficulty: number): number => {

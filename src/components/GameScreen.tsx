@@ -55,6 +55,7 @@ import { computeQuestRisk } from "@/lib/questRisk";
 import { useWorldTimers } from "@/hooks/useWorldTimers";
 import { useCompanionRoster } from "@/hooks/useCompanionRoster";
 import { computeOfflineProgress } from "@/lib/offlineProgress";
+import { resolveRandomaBond } from "@/lib/randoma";
 import { getGameMode, CAMPAIGN_HEIR_GOAL } from "@/lib/gameMode";
 import { loadMorgueExport, morgueFileName, downloadMorgue, saveMorgueAs } from "@/lib/morgueExport";
 import LoveQuestPanel from "@/components/LoveQuestPanel";
@@ -251,8 +252,8 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
   // per run, so it must read state from here instead of its closure — this
   // fixes the stale-closure bug where quests resolved with outdated companions,
   // stats or wounds and the interval was torn down/recreated on every change.
-  const tickStateRef = useRef({ stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, loveQuest, handleDeath: () => {} });
-  tickStateRef.current = { stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, loveQuest, handleDeath: () => handleDeathRef.current() };
+  const tickStateRef = useRef({ stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, loveQuest, runStats, handleDeath: () => {} });
+  tickStateRef.current = { stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, loveQuest, runStats, handleDeath: () => handleDeathRef.current() };
   const handleDeathRef = useRef<(cause?: DeathCause, wound?: Wound, killer?: string) => void>(() => {});
   const questProgressRef = useRef(0);
   questProgressRef.current = questProgress;
@@ -283,7 +284,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
       const nextProgress = (() => {
         const prev = questProgressRef.current;
         if (prev >= 100) {
-          const { stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, loveQuest, handleDeath } = tickStateRef.current;
+          const { stats, companions, treasure, married, statusEffects, activeEffects, travelState, character, currentQuest, wounds, fame, rivalries, reserveCompanions, recentGrades, lifeSkills, alignment, championsDefeated, children, activeRepairQuest, deity, uniqueHeirMothers, encounterState, favoriteCompanionName, codex, loveQuest, runStats, handleDeath } = tickStateRef.current;
           // Game-over fates removed — the hero's saga is a perpetual motion machine.
           // Any dramatic "fate" rolls are logged as historical flavor instead of ending the run.
           
@@ -787,8 +788,8 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
 
           
           // Calculate rewards with rank multipliers, difficulty bonus, AND performance + bond bonuses
-          const difficultyMultipliers = [0, 1.0, 1.2, 1.5, 2.0, 3.0]; // Index 0 unused, 1-5 for difficulties
-          const difficultyBonus = difficultyMultipliers[gameDifficulty];
+          const difficultyMultipliers = [0, 1.0, 1.2, 1.5, 2.0, 3.0, 4.5]; // Index 0 unused, 1-6 for difficulties
+          const difficultyBonus = difficultyMultipliers[gameDifficulty] ?? 1.2;
           const performanceMultiplier = boostedRewardMult;
           const goldMult = Math.max(0.1, 1 + partyBonuses.goldMult - partyMaluses.goldMalus);
           
@@ -884,7 +885,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
           if (isLoveQuest && loveQuest.stage === "skirmish" && !loveQuest.soulmateName && companions.length === 0) {
             const characterWithSkills = { ...character, skills: lifeSkills };
             const generated = generateCompanion(worldData, characterWithSkills, [], fame, {
-              recentGrades, level: stats.level,
+              recentGrades, level: stats.level, zonesVisited: runStats.areasVisited, wealth: stats.gold,
               dangerLevel: (travelState?.currentRegion?.dangerLevel ?? 0) + (travelState?.currentArea?.dangerModifier ?? 0),
             });
             const fated = prepareLoveSoulmate(generated);
@@ -900,10 +901,11 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
           }
 
           // Update encounter state with quest completion - companions earned through special encounters
-          setEncounterState(prevEncounter => {
+          {
+            const prevEncounter = encounterState;
             if (isLoveQuest && !canRecruitDuringLoveQuest(loveQuest.stage)) {
-              return { ...prevEncounter, activeEncounter: null, encounterProgress: 0 };
-            }
+              setEncounterState({ ...prevEncounter, activeEncounter: null, encounterProgress: 0 });
+            } else {
             const updatedEncounter = updateEncounterState(prevEncounter, currentQuest, companions.length, {
               activeFull: companions.length >= ACTIVE_COMPANION_SLOTS,
               reserveFull: companions.length >= ACTIVE_COMPANION_SLOTS && reserveCompanions.length >= RESERVE_COMPANION_SLOTS
@@ -948,7 +950,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
                 } else {
                   // Generate companion with preference matching
                   const characterWithSkills = { ...character, skills: lifeSkills };
-                  const newCompanion = generateCompanion(worldData, characterWithSkills, companions, fame, { recentGrades, level: stats.level, dangerLevel: (travelState?.currentRegion?.dangerLevel ?? 0) + (travelState?.currentArea?.dangerModifier ?? 0) });
+                  const newCompanion = generateCompanion(worldData, characterWithSkills, companions, fame, { recentGrades, level: stats.level, zonesVisited: runStats.areasVisited, wealth: stats.gold, dangerLevel: (travelState?.currentRegion?.dangerLevel ?? 0) + (travelState?.currentArea?.dangerModifier ?? 0) });
                   
                   // Override preferences to match the encounter preference
                   if (result.preference && !newCompanion.preferences.includes(result.preference)) {
@@ -984,11 +986,12 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
                 }
               }
               
-              return result.newState;
+              setEncounterState(result.newState);
+            } else {
+              setEncounterState(updatedEncounter);
             }
-            
-            return updatedEncounter;
-          });
+            }
+          }
           
           // === THREAT RESOLUTION === the fated partner cannot be disposed of or replaced.
           if (!isLoveQuest || canRecruitDuringLoveQuest(loveQuest.stage)) {
@@ -1034,7 +1037,14 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
           // Update companion relationships dynamically based on quest performance
           const gameDifficultyForRel = worldData.difficulty || 2;
           const driftDanger = (travelState?.currentRegion?.dangerLevel ?? 0) + (travelState?.currentArea?.dangerModifier ?? 0);
-          setCompanions(comps => comps.map(comp => {
+          const randomaEvents = new Map(companions.map(comp => [comp.name,
+            gameDifficultyForRel === 6 ? resolveRandomaBond(comp, performance.grade) : { bondDelta: 0 }]));
+          for (const [name, event] of randomaEvents) {
+            if (event.narrative) setActivities(prev => trackActivity(prev, "relationship", `🎭 ${event.narrative}`));
+          }
+          const updatedBonds = companions.map(comp => {
+            const comps = companions;
+            const maskEvent = randomaEvents.get(comp.name);
             // === BOND CAP BREAKTHROUGH === devotion can transcend destiny (5 → 8 → 10)
             const bt = tryBondCapBreakthrough(comp, comps, fame);
             if (bt.breakthrough) {
@@ -1089,7 +1099,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
             );
             
             // Clamp between -10 and bondCap
-            const newRel = Math.max(-10, Math.min(bondCap, drifted.relationship + delta));
+            const newRel = Math.max(-10, Math.min(bondCap, drifted.relationship + delta + (maskEvent?.bondDelta || 0)));
             const oldLevel = Math.floor(comp.relationship);
             const newLevel = Math.floor(newRel);
             const oldName = getRelationshipName(comp.relationship);
@@ -1222,8 +1232,11 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
               relationship: newRel,
               relationshipName: newName,
               questsSinceInteraction: nextIgnored,
+              randoma: maskEvent?.mask || comp.randoma,
+              uncertainClue: maskEvent?.narrative || comp.uncertainClue,
             };
-          }));
+          });
+          setCompanions(current => current.map(comp => updatedBonds.find(updated => updated.name === comp.name) || comp));
 
           // === LOVEQUEST OVERTURES === dates, gifts, shared quests and romance build the fated bond.
           if (isLoveQuest && loveQuest.stage === "skirmish" && companions[0]) {
@@ -1934,7 +1947,7 @@ World Information:
   Timeline: ${worldData.timeline}
   Terrain: ${worldData.terrain}
   Main Faction: ${worldData.mainFaction}
-  Difficulty: ${['', 'Basic Quest', 'Adventurer', 'Hero\'s Trial', 'Legendary', 'Impossible'][worldData.difficulty || 2]}
+  Difficulty: ${['', 'Basic Quest', 'Adventurer', 'Hero\'s Trial', 'Legendary', 'Impossible', 'CURSED'][worldData.difficulty || 2]}
 
 Last Quest: ${currentQuest.name}
 
@@ -2152,7 +2165,7 @@ Death occurred at: ${new Date().toLocaleString()}
               });
             } else {
               const characterWithSkills = { ...character, skills: lifeSkills };
-              const newCompanion = generateCompanion(worldData, characterWithSkills, companions, fame, { recentGrades, level: stats.level, dangerLevel: (travelState?.currentRegion?.dangerLevel ?? 0) + (travelState?.currentArea?.dangerModifier ?? 0) });
+              const newCompanion = generateCompanion(worldData, characterWithSkills, companions, fame, { recentGrades, level: stats.level, zonesVisited: runStats.areasVisited, wealth: stats.gold, dangerLevel: (travelState?.currentRegion?.dangerLevel ?? 0) + (travelState?.currentArea?.dangerModifier ?? 0) });
               const goesToReserve = activeFull;
               if (goesToReserve) {
                 setReserveCompanions(r => [...r, newCompanion]);
@@ -2515,11 +2528,11 @@ Death occurred at: ${new Date().toLocaleString()}
           {character.race} {character.class}{character.secondClass ? ` / ${character.secondClass}` : ''}
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <span className="text-muted-foreground">Difficulty:</span>
+          <span className="text-muted-foreground">Difficulty: {worldData.difficulty === 6 ? "CURSED" : ""}</span>
           <div className="flex gap-0.5">
-            {Array.from({ length: 5 }).map((_, i) => {
+            {Array.from({ length: 6 }).map((_, i) => {
               const difficulty = worldData.difficulty || 2;
-              const difficultyColors = ["", "text-green-500", "text-blue-500", "text-yellow-500", "text-orange-500", "text-red-500"];
+              const difficultyColors = ["", "text-green-500", "text-blue-500", "text-yellow-500", "text-orange-500", "text-red-500", "text-destructive"];
               return (
                 <Star
                   key={i}
@@ -2547,6 +2560,13 @@ Death occurred at: ${new Date().toLocaleString()}
           onBeginDynasty={handleBeginDynasty}
           onRetire={handleRetire}
         />
+      )}
+
+      {worldData.difficulty === 6 && (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 space-y-1">
+          <div className="font-bold text-destructive">🎭 Curse of the Randoma</div>
+          <p className="text-xs text-muted-foreground">Any face, any species, any bond. Fame, fortune, feats, travels, class, and your retinue draw unwanted attention—but a Randoma encounter is never guaranteed. Love can become real; hatred can become lethal. Clues never prove an identity.</p>
+        </div>
       )}
 
       {/* Stats Summary - Always visible */}
@@ -2995,6 +3015,9 @@ Death occurred at: ${new Date().toLocaleString()}
                         )}
                       </div>
                       <div className="text-xs text-muted-foreground">{comp.description}</div>
+                      {worldData.difficulty === 6 && comp.uncertainClue && (
+                        <p className="mt-1 text-xs text-muted-foreground italic">🎭 {comp.uncertainClue}</p>
+                      )}
                       {comp.metReputation && (
                         <div className="text-xs text-muted-foreground">
                           Met at Lv{comp.metAtLevel} · Danger {comp.metAtDanger} · Reputation: {comp.metReputation}

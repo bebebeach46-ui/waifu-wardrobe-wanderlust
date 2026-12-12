@@ -1,7 +1,8 @@
 import { Companion, isCompanionThreat } from "@/lib/companionGenerator";
+import { randomaPlotMultiplier } from "@/lib/randoma";
 
-// Base death chance per quest, indexed by difficulty 1 (Basic) … 5 (Impossible).
-const BASE_DIFFICULTY_RATES = [0, 0.001, 0.005, 0.01, 0.02, 0.04];
+// Base death chance per quest, indexed by difficulty 1 (Basic) … 6 (CURSED).
+const BASE_DIFFICULTY_RATES = [0, 0.001, 0.005, 0.01, 0.02, 0.04, 0.07];
 
 export interface QuestRisk {
   /** Death chance from difficulty, level and quest count, plus hostile-companion plots. */
@@ -43,7 +44,7 @@ export const computeQuestRisk = (opts: {
     const bond = typeof c.relationship === "number" ? c.relationship : 1;
     if (bond > -5) continue;
     const threat = isCompanionThreat(bond);
-    hostilityWeight += threat.combatBonus / 100; // 0.15 / 0.30 / 0.50
+    hostilityWeight += threat.combatBonus / 100 * (opts.difficulty === 6 ? randomaPlotMultiplier(c) : 1);
     if (threat.combatBonus > topThreatBonus) {
       topThreatBonus = threat.combatBonus;
       topThreat = c;

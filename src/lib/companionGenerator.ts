@@ -1,5 +1,6 @@
 import { Alignment } from "./deityGenerator";
 import { SkillRank } from "./skillRankGenerator";
+import { disguiseRandoma, RandomaMask } from "./randoma";
 
 const companionNames = [
   "Sakura", "Asuna", "Rem", "Zero Two", "Mikasa", "Hinata", "Nami", "Ryuko",
@@ -157,6 +158,8 @@ export interface RecruitContext {
   recentGrades?: number[];   // last N quest grades (0-10)
   level?: number;            // hero level at time of meeting
   dangerLevel?: number;      // area danger at time of meeting
+  zonesVisited?: number;
+  wealth?: number;
 }
 
 export interface HeroReputation {
@@ -356,7 +359,7 @@ export const generateCompanion = (
     const bondCap = getBondLevelCap(existingCompanions.length, compatibility, existingCompanions, fame, context);
     const rep = getHeroReputation(context.recentGrades);
     
-    return {
+    const recruit = {
       ...companion,
       compatibility,
       bondCap,
@@ -371,15 +374,19 @@ export const generateCompanion = (
         ? companion.progressionRate * 0.4
         : companion.progressionRate * (1 + rep.capShift * 0.12)
     };
+    const masked = disguiseRandoma(recruit, worldData.difficulty, { ...context, fame, heroClass: playerCharacter.class, companions: existingCompanions });
+    return { ...masked, relationshipName: getRelationshipName(masked.relationship) };
   }
 
   
   // Default for old saves
-  return {
+  const recruit = {
     ...companion,
     compatibility: 0,
     bondCap: 10
   };
+  const masked = disguiseRandoma(recruit, worldData.difficulty, { ...context, fame, companions: existingCompanions });
+  return { ...masked, relationshipName: getRelationshipName(masked.relationship) };
 };
 
 export const getRelationshipName = (level: number): string => {
@@ -409,7 +416,7 @@ export const getRelationshipName = (level: number): string => {
  */
 export const calculateRelationshipDelta = (
   performanceGrade: number,       // 0-10
-  questDifficulty: number,        // 1-5
+  questDifficulty: number,        // 1-6
   fame: number,
   companionCompatibility: number, // 0-9
   currentRelationship: number,    // -10 to bondCap
@@ -445,7 +452,7 @@ export const calculateRelationshipDelta = (
   }
   
   // Difficulty scaling: harder quests amplify both gains and losses
-  const difficultyScale = [0, 0.7, 1.0, 1.2, 1.5, 2.0];
+  const difficultyScale = [0, 0.7, 1.0, 1.2, 1.5, 2.0, 2.5];
   delta *= difficultyScale[questDifficulty] || 1.0;
   
   // Compatibility modifier: high compatibility = bond grows faster, low = slower
@@ -1244,6 +1251,8 @@ export type Companion = ReturnType<typeof generateCompanion> & {
   bondCap?: number;
   compatibility?: number;
   capLocked?: boolean;
+  randoma?: RandomaMask;
+  uncertainClue?: string;
   /** Older saves may carry fields no longer generated. */
   [key: string]: any;
 };

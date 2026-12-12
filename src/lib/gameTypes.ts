@@ -10,7 +10,7 @@ export interface WorldData {
   terrain?: string;
   mainFaction?: string;
   dangerLevel?: number;
-  /** 1 (Basic) … 5 (Impossible) — chosen on the difficulty screen. */
+  /** 1 (Basic) … 6 (CURSED) — chosen on the difficulty screen. */
   difficulty?: number;
   // Older saves and the world generator screen carry extra ad-hoc fields.
   [key: string]: any;

@@ -1,3 +1,4 @@
+import { test } from "vitest";
 import {
   advanceLoveQuestClock,
   canRecruitDuringLoveQuest,
@@ -15,11 +16,6 @@ const assert = {
   equal(actual: unknown, expected: unknown) {
     if (!Object.is(actual, expected)) throw new Error(`Expected ${String(expected)}, received ${String(actual)}`);
   },
-};
-
-const test = (name: string, run: () => void) => {
-  run();
-  console.log(`✓ ${name}`);
 };
 
 test("offers both the 5-minute and full 6-hour skirmish limits", () => {
