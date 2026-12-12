@@ -6,4 +6,4 @@
 - [x] Add class-standing and retirement-level requirements, 50-heir dynasty progress, and first-child succession.
 - [x] Persist all LoveQuest state and show timer/objective progress in the adventure UI.
 - [x] Add focused rule tests and verify the main flow in the browser.
-- [ ] Restrict public read access flagged on profiles and death logs without breaking leaderboards; validate and mark both security findings fixed.
+- [x] Restrict public read access flagged on profiles and death logs without breaking leaderboards; security rescan confirmed both findings resolved.
