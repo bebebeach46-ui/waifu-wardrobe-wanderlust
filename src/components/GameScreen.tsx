@@ -55,7 +55,7 @@ import { computeQuestRisk } from "@/lib/questRisk";
 import { useWorldTimers } from "@/hooks/useWorldTimers";
 import { useCompanionRoster } from "@/hooks/useCompanionRoster";
 import { computeOfflineProgress } from "@/lib/offlineProgress";
-import { resolveRandomaBond } from "@/lib/randoma";
+import { resolveRandomaBond, RandomaBondEvent } from "@/lib/randoma";
 import { getGameMode, CAMPAIGN_HEIR_GOAL } from "@/lib/gameMode";
 import { loadMorgueExport, morgueFileName, downloadMorgue, saveMorgueAs } from "@/lib/morgueExport";
 import LoveQuestPanel from "@/components/LoveQuestPanel";
@@ -993,12 +993,14 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
             }
           }
           
+          let resolvedThreat: ReturnType<typeof rollThreatResolutions> = null;
           // === THREAT RESOLUTION === the fated partner cannot be disposed of or replaced.
           if (!isLoveQuest || canRecruitDuringLoveQuest(loveQuest.stage)) {
             const resArea = travelState?.currentArea?.name || "the wilds";
             const resDanger = (travelState?.currentRegion?.dangerLevel ?? 0) + (travelState?.currentArea?.dangerModifier ?? 0);
             const caps = getResolutionCapabilities(character, lifeSkills, stats, stats.level);
             const resolution = rollThreatResolutions(companions, caps, resArea, resDanger, alignment);
+            resolvedThreat = resolution;
             if (resolution) {
               const label = methodLabel[resolution.method];
               if (resolution.outcome === "removed") {
@@ -1037,13 +1039,22 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
           // Update companion relationships dynamically based on quest performance
           const gameDifficultyForRel = worldData.difficulty || 2;
           const driftDanger = (travelState?.currentRegion?.dangerLevel ?? 0) + (travelState?.currentArea?.dangerModifier ?? 0);
-          const randomaEvents = new Map(companions.map(comp => [comp.name,
+          const randomaEvents = new globalThis.Map<string, RandomaBondEvent>(companions.map(comp => [comp.name,
             gameDifficultyForRel === 6 ? resolveRandomaBond(comp, performance.grade) : { bondDelta: 0 }]));
           for (const [name, event] of randomaEvents) {
             if (event.narrative) setActivities(prev => trackActivity(prev, "relationship", `🎭 ${event.narrative}`));
           }
-          const updatedBonds = companions.map(comp => {
-            const comps = companions;
+          const bondRoster = companions.filter(comp => !(resolvedThreat?.outcome === "removed" && resolvedThreat.companionName === comp.name)).map(comp => {
+            const boost = bondReciprocals[comp.name] || 0;
+            let next = boost ? { ...comp, relationship: Math.min(comp.bondCap || 10, (comp.relationship || 0) + boost) } : comp;
+            if (resolvedThreat?.companionName === comp.name && resolvedThreat.outcome !== "removed") {
+              next = { ...next, relationship: resolvedThreat.newRelationship ?? next.relationship,
+                ...(resolvedThreat.outcome === "pacified" ? { questsSinceInteraction: 0, driftTag: undefined } : {}) };
+            }
+            return next;
+          });
+          const updatedBonds = bondRoster.map(comp => {
+            const comps = bondRoster;
             const maskEvent = randomaEvents.get(comp.name);
             // === BOND CAP BREAKTHROUGH === devotion can transcend destiny (5 → 8 → 10)
             const bt = tryBondCapBreakthrough(comp, comps, fame);

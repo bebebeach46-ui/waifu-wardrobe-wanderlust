@@ -375,7 +375,7 @@ export const generateCompanion = (
         : companion.progressionRate * (1 + rep.capShift * 0.12)
     };
     const masked = disguiseRandoma(recruit, worldData.difficulty, { ...context, fame, heroClass: playerCharacter.class, companions: existingCompanions });
-    return { ...masked, relationshipName: getRelationshipName(masked.relationship) };
+    return masked.randoma ? { ...masked, relationshipName: getRelationshipName(masked.relationship) } : recruit;
   }
 
   
@@ -386,7 +386,7 @@ export const generateCompanion = (
     bondCap: 10
   };
   const masked = disguiseRandoma(recruit, worldData.difficulty, { ...context, fame, companions: existingCompanions });
-  return { ...masked, relationshipName: getRelationshipName(masked.relationship) };
+  return masked.randoma ? { ...masked, relationshipName: getRelationshipName(masked.relationship) } : recruit;
 };
 
 export const getRelationshipName = (level: number): string => {
