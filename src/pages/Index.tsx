@@ -6,13 +6,14 @@ import WorldGenerator from "@/components/WorldGenerator";
 import GameScreen from "@/components/GameScreen";
 import SaveSlots from "@/components/SaveSlots";
 import { DifficultySelector } from "@/components/DifficultySelector";
+import { ModeSelector } from "@/components/ModeSelector";
 import SettingsDialog from "@/components/SettingsDialog";
 import Seo from "@/components/Seo";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { GameMode } from "@/lib/gameMode";
 
-type Screen = "menu" | "slots" | "difficulty" | "world" | "game";
+type Screen = "menu" | "slots" | "mode" | "difficulty" | "world" | "game";
 
 type WorldData = {
   seed: string;
@@ -97,16 +98,21 @@ const Index = () => {
             description: `Slot ${slot} was unreadable and has been cleared. Start a new adventure.`,
           });
           setIsLoadingExisting(false);
-          setScreen("difficulty");
+          setScreen("mode");
         }
       } else {
         // No save in this slot, treat as new game
         setIsLoadingExisting(false);
-        setScreen("difficulty");
+        setScreen("mode");
       }
     } else {
-      setScreen("difficulty");
+      setScreen("mode");
     }
+  };
+
+  const handleModeSelect = (mode: GameMode) => {
+    setSelectedMode(mode);
+    setScreen("difficulty");
   };
 
   const handleDifficultySelect = (difficulty: number, mode: GameMode, loveQuestMinutes?: number) => {
@@ -188,10 +194,18 @@ const Index = () => {
           />
         )}
 
+        {screen === "mode" && (
+          <ModeSelector
+            onSelect={handleModeSelect}
+            onBack={() => setScreen("slots")}
+          />
+        )}
+
         {screen === "difficulty" && (
           <DifficultySelector
+            mode={selectedMode}
             onSelect={handleDifficultySelect}
-            onBack={handleBackToMenu}
+            onBack={() => setScreen("mode")}
           />
         )}
 
