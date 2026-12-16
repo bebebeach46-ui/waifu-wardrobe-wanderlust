@@ -1958,7 +1958,7 @@ World Information:
   Timeline: ${worldData.timeline}
   Terrain: ${worldData.terrain}
   Main Faction: ${worldData.mainFaction}
-  Difficulty: ${['', 'Basic Quest', 'Adventurer', 'Hero\'s Trial', 'Legendary', 'Impossible', 'CURSED'][worldData.difficulty || 2]}
+  Difficulty: ${['', 'Basic Quest', 'Adventurer', 'Hero\'s Trial', 'Legendary', 'Impossible', 'Cursed Quest'][worldData.difficulty || 2]}
 
 Last Quest: ${currentQuest.name}
 
@@ -2539,7 +2539,7 @@ Death occurred at: ${new Date().toLocaleString()}
           {character.race} {character.class}{character.secondClass ? ` / ${character.secondClass}` : ''}
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <span className="text-muted-foreground">Difficulty: {worldData.difficulty === 6 ? "CURSED" : ""}</span>
+          <span className="text-muted-foreground">Difficulty: {worldData.difficulty === 6 ? "Cursed Quest" : ""}</span>
           <div className="flex gap-0.5">
             {Array.from({ length: 6 }).map((_, i) => {
               const difficulty = worldData.difficulty || 2;

@@ -49,7 +49,7 @@ const difficulties = [
   },
   {
     level: 6,
-    name: "CURSED",
+    name: "Cursed Quest",
     description: "Curse of the Randoma. Any face, species, or bond rank may hide a Randoma. Fame draws their attention; genuine love or murderous sabotage may follow. Nothing is certain.",
     stars: 6,
     color: "text-destructive"
