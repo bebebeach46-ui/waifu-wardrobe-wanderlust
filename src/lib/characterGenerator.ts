@@ -27,7 +27,7 @@ const names = [
   "Corvinus", "Nyx", "Desmona", "Fenrik", "Briar", "Haelstrom",
   "Vashti", "Alaric", "Thessaly", "Ozymandias", "Wraith", "Cinder"
 ];
-const genders = ["Male", "Female"];
+const genders = ["Male", "Female", "Nonbinary"];
 
 // Class definitions: which slots start filled, how many skills/spells
 export interface ClassConfig {

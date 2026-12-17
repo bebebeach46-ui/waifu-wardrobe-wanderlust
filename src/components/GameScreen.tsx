@@ -55,7 +55,10 @@ import { computeQuestRisk } from "@/lib/questRisk";
 import { useWorldTimers } from "@/hooks/useWorldTimers";
 import { useCompanionRoster } from "@/hooks/useCompanionRoster";
 import { computeOfflineProgress } from "@/lib/offlineProgress";
-import { resolveRandomaBond, RandomaBondEvent } from "@/lib/randoma";
+import { resolveRandomaBond, RandomaBondEvent, RandomaRecord, buildRandomaMorgue } from "@/lib/randoma";
+import { getHeirProgress, nextHeirRole, HeirPath } from "@/lib/heirGoals";
+import HeirGoalPanel from "@/components/HeirGoalPanel";
+import { scaleQuestFame } from "@/lib/difficultyScaling";
 import { getGameMode, CAMPAIGN_HEIR_GOAL } from "@/lib/gameMode";
 import { loadMorgueExport, morgueFileName, downloadMorgue, saveMorgueAs } from "@/lib/morgueExport";
 import LoveQuestPanel from "@/components/LoveQuestPanel";
@@ -141,6 +144,16 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
   const [hasOffspring, setHasOffspring] = useState(savedData?.hasOffspring || false);
   const [offspringData, setOffspringData] = useState<ChildInfo | null>(savedData?.offspringData || null);
   const [children, setChildren] = useState<ChildInfo[]>(() => savedData?.children || []);
+  const [heirPath, setHeirPath] = useState<HeirPath>(() => savedData?.heirPath || "balanced");
+  const heirPathRef = useRef(heirPath);
+  heirPathRef.current = heirPath;
+  const heirProgress = getHeirProgress(character.gender, heirPath, children);
+  const randomaHistoryRef = useRef<RandomaRecord[]>(savedData?.randomaHistory || []);
+  const rememberedRandoma = new globalThis.Map(randomaHistoryRef.current.map(c => [c.name, c]));
+  for (const c of companions) {
+    if (c.randoma) rememberedRandoma.set(c.name, { name: c.name, race: c.race, class: c.class, relationship: c.relationship });
+  }
+  randomaHistoryRef.current = [...rememberedRandoma.values()];
   const [romanceDiary, setRomanceDiary] = useState<RelationshipMilestone[]>(() => savedData?.romanceDiary || []);
   const [interludeQueue, setInterludeQueue] = useState<BondInterludeScene[]>([]);
   const [married, setMarried] = useState<any>(savedData?.married || null);
@@ -615,7 +628,8 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
             currentQuest.rank?.rank || 1,
             totalActiveWounds,
             fame,
-            combatResult.critical
+            combatResult.critical,
+            worldData.difficulty ?? 2
           );
           
           // === DEVOTION EVENTS — bond-rank-driven companion actions ===
@@ -1053,6 +1067,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
             }
             return next;
           });
+          const questHeirs: ChildInfo[] = [];
           const updatedBonds = bondRoster.map(comp => {
             const comps = bondRoster;
             const maskEvent = randomaEvents.get(comp.name);
@@ -1216,16 +1231,14 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
                 description: `${comp.name} and ${character.name} are now bonded for life!`
               });
 
-              const child = generateChild(character.name, character.race, comp.name, comp.race);
+              const child = generateChild(character.name, character.race, comp.name, comp.race,
+                nextHeirRole(character.gender, heirPathRef.current, [...children, ...questHeirs]));
+              questHeirs.push(child);
               setOffspringData(child);
-              setChildren(prev => [...prev, child]);
               setHasOffspring(true);
               setUniqueHeirMothers(prev => prev.includes(comp.name) ? prev : [...prev, comp.name]);
 
-              const newCount = children.length + 1;
-              if (getGameMode(worldData) === "campaign" && newCount >= CAMPAIGN_HEIR_GOAL) {
-                setTimeout(() => victoryRef.current(), 0);
-              }
+              const newCount = children.length + questHeirs.length;
               toast({
                 title: `👶 Heir Born — Lineage #${newCount}`,
                 description: `${child.name} (${child.gender}, ${character.race}/${comp.race}) is born of ${character.name} & ${comp.name}! Traits: ${child.traits.join(", ")}`,
@@ -1248,6 +1261,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
             };
           });
           setCompanions(current => current.map(comp => updatedBonds.find(updated => updated.name === comp.name) || comp));
+          if (questHeirs.length) setChildren(prev => [...prev, ...questHeirs]);
 
           // === LOVEQUEST OVERTURES === dates, gifts, shared quests and romance build the fated bond.
           if (isLoveQuest && loveQuest.stage === "skirmish" && companions[0]) {
@@ -1273,7 +1287,8 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
           if (isLoveQuest && loveQuest.stage === "dynasty" && companions[0]?.relationship >= 10 &&
               children.length < DYNASTY_HEIR_GOAL && Math.random() < 0.35) {
             const fated = companions[0];
-            const child = generateChild(character.name, character.race, fated.name, fated.race);
+            const child = generateChild(character.name, character.race, fated.name, fated.race,
+              nextHeirRole(character.gender, heirPathRef.current, [...children, ...questHeirs]));
             setChildren(prev => [...prev, child]);
             setHasOffspring(true);
             if (children.length === 0) setOffspringData(child);
@@ -1517,7 +1532,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
                 );
                 
                 setChampionsDefeated(prev => prev + 1);
-                setFame(prev => prev + champResult.fameGained);
+                setFame(prev => prev + scaleQuestFame(champResult.fameGained, worldData.difficulty ?? 2, currentQuest.rank?.rank || 1));
                 
                 // Champion combat log
                 setCombatLog(prev => trackCombatLog(
@@ -1542,7 +1557,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
                 
                 toast({
                   title: `👑 Champion Defeated: ${champion.name}`,
-                  description: `${champion.species} vanquished! +${champion.goldReward}g +${champion.expReward}xp +${champResult.fameGained} fame${slayerTitle ? ` | Title: ${slayerTitle}` : ''}`,
+                  description: `${champion.species} vanquished! +${champion.goldReward}g +${champion.expReward}xp +${scaleQuestFame(champResult.fameGained, worldData.difficulty ?? 2, currentQuest.rank?.rank || 1)} fame${slayerTitle ? ` | Title: ${slayerTitle}` : ''}`,
                   duration: 6000
                 });
 
@@ -1633,7 +1648,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
 
   // Campaign mode: end the run for real and write the full morgue file.
   const finishRun = (kind: "death" | "victory", cause: DeathCause | null, wound?: Wound, killer?: string) => {
-    let log = generateDeathLog(cause, wound);
+    let log = generateDeathLog(cause, wound, kind === "death");
     if (kind === "victory") {
       log = log.replace("QUEST IDLE - DEATH LOG", `QUEST IDLE - CAMPAIGN VICTORY (${CAMPAIGN_HEIR_GOAL} HEIRS)`)
         .replace(/═+\nCAUSE OF DEATH[\s\S]*?(?=\n\n═)/, "");
@@ -1642,7 +1657,10 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
       kind, run: runStats, heirs: children.length, companions, reserve: reserveCompanions,
       fame, quests: stats.questsCompleted, level: stats.level, championsDefeated,
       killerName: kind === "death" ? killer ?? killerName : null,
+      heirGoalLabel: heirProgress.label,
+      revealedRandomaNames: kind === "death" ? randomaHistoryRef.current.map(c => c.name) : [],
     });
+    log += buildRandomaMorgue(gameMode, kind, randomaHistoryRef.current, killer ?? killerName ?? cause?.killer, runStats.saves);
     if (cause) setDeathCause(cause);
     setRunEnd(kind);
     setDeathLog(log);
@@ -1722,11 +1740,11 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
   victoryRef.current = () => finishRun("victory", null);
 
   
-  const generateDeathLog = (causeArg?: DeathCause | null, woundArg?: Wound) => {
+  const generateDeathLog = (causeArg?: DeathCause | null, woundArg?: Wound, revealRandoma = false) => {
     const deathCause = causeArg ?? deathCauseRecord;
     const fatalWound = woundArg ?? fatalWoundRecord;
     const companionList = companions.length > 0 
-      ? companions.map(c => `  - ${c.name} (Age: ${c.age || '?'}, ${c.relationshipName || 'Unknown'} ${Math.floor(c.relationship || 0)}/${c.bondCap || 10}, ${c.race} ${c.class}, Compatibility: ${c.compatibility ?? 'N/A'}, Alignment: ${c.alignment || 'Unknown'})`).join('\n')
+      ? companions.map(c => `  - ${revealRandoma && gameMode === "campaign" && c.randoma ? "R " : ""}${c.name} (Age: ${c.age || '?'}, ${c.relationshipName || 'Unknown'} ${Math.floor(c.relationship || 0)}/${c.bondCap || 10}, ${c.race} ${c.class}, Compatibility: ${c.compatibility ?? 'N/A'}, Alignment: ${c.alignment || 'Unknown'})`).join('\n')
       : '  None';
     
     const summonList = summons.length > 0
@@ -1750,7 +1768,7 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
     
     // Children section
     const childrenList = children.length > 0
-      ? children.map(c => `  - ${c.name} (${c.gender})\n     Parents: ${c.parentName} (${c.parentRace}) & ${c.otherParentName} (${c.otherParentRace})\n     Traits: ${c.traits.join(', ')}`).join('\n\n')
+      ? children.map(c => `  - ${c.name} (${c.gender}, ${c.heroRole || "legacy heir"} by champion)\n     Parents: ${c.parentName} (${c.parentRace}) & ${c.otherParentName} (${c.otherParentRace})\n     Traits: ${c.traits.join(', ')}`).join('\n\n')
       : '  No children';
     
     const marriageInfo = married ? `\nMarriage:\n  Spouse: ${married.name} (Age: ${married.age || '?'}, ${married.race}, Alignment: ${married.alignment})` : '';
@@ -1865,6 +1883,7 @@ ${romanceDiaryList}
 👶 CHILDREN & LEGACY
 ═══════════════════════════════════════════════════════════
 
+${heirProgress.label}
 ${childrenList}
 
 ${hasOffspring && offspringData ? `\n🌟 HEIR AVAILABLE: ${offspringData.name} (${offspringData.gender}) can continue the adventure!` : ''}
@@ -1977,13 +1996,13 @@ Death occurred at: ${new Date().toLocaleString()}
     materials, lifeSkills, activities, monstersKilled, currentQuest, shopName, activeEffects,
     codex, combatLog, wounds, travelState, encounterState, activeRepairQuest, championsDefeated,
     simplifiedMode, fame, recentGrades, reserveCompanions, uniqueHeirMothers,
-    favoriteCompanionName, rivalries, bondHistory, runStats, loveQuest,
+    favoriteCompanionName, rivalries, bondHistory, runStats, loveQuest, heirPath, randomaHistory: randomaHistoryRef.current,
     characterName: character.name,
     level: stats.level,
   };
   // Debounced quest/state save. The ticking clock deliberately stays out of this key,
   // otherwise a one-second tick can indefinitely postpone the one-second debounce.
-  const saveKey = `${stats.questsCompleted}|${stats.level}|${stats.gold}|${companions.length}|${currentQuest?.name}|${fame}|${loveQuest.stage}|${loveQuest.soulmateName}|${loveQuest.overtures}`;
+  const saveKey = `${stats.questsCompleted}|${stats.level}|${stats.gold}|${companions.length}|${currentQuest?.name}|${fame}|${loveQuest.stage}|${loveQuest.soulmateName}|${loveQuest.overtures}|${heirPath}`;
   const performSave = useGameSave(saveSlot, saveSnapshot, isDead, saveKey);
   useEffect(() => {
     if (!isLoveQuest || isDead) return;
@@ -2400,7 +2419,8 @@ Death occurred at: ${new Date().toLocaleString()}
     setLoveQuest(next);
     if (!married) setMarried(fated);
     if (children.length === 0) {
-      const child = generateChild(character.name, character.race, fated.name, fated.race);
+      const child = generateChild(character.name, character.race, fated.name, fated.race,
+        nextHeirRole(character.gender, heirPath, children));
       setChildren([child]);
       setOffspringData(child);
       setHasOffspring(true);
@@ -2418,7 +2438,12 @@ Death occurred at: ${new Date().toLocaleString()}
     toast({ title: "👑 Love Campaign Begun", description: `Build a ${DYNASTY_HEIR_GOAL}-heir dynasty with ${companions[0]?.name || loveQuest.soulmateName}.`, important: true, duration: 8000 });
   };
 
-  const dynastyProgress = getDynastyProgress(character.class, fame, stats.level, children.length);
+  const dynastyProgress = getDynastyProgress(character.class, fame, stats.level, heirProgress.credited);
+
+  // Finish after the birth batch renders so reports include every heir.
+  useEffect(() => {
+    if (gameMode === "campaign" && !isDead && heirProgress.ready) victoryRef.current();
+  }, [gameMode, isDead, heirProgress.ready]);
 
   const handleRetire = () => {
     if (!dynastyProgress.canRetire || !children[0]) return;
@@ -2470,7 +2495,8 @@ Death occurred at: ${new Date().toLocaleString()}
         {gameMode === "campaign" && (
           <CampaignProgress kind={kind === "victory" ? "victory" : "death"} run={runStats} heirs={children.length} companions={companions} reserve={reserveCompanions}
             fame={fame} quests={stats.questsCompleted} level={stats.level} championsDefeated={championsDefeated}
-            killerName={kind === "death" ? killerName : null} />
+            killerName={kind === "death" ? killerName : null} heirGoalLabel={heirProgress.label}
+            revealedRandomaNames={kind === "death" ? randomaHistoryRef.current.map(c => c.name) : []} />
         )}
         <pre className="text-xs text-left bg-muted p-4 rounded max-h-[60vh] overflow-y-auto whitespace-pre-wrap">
           {deathLog}
@@ -2560,6 +2586,9 @@ Death occurred at: ${new Date().toLocaleString()}
         <Progress value={(stats.exp / stats.expToNext) * 100} className="h-2" />
       </div>
 
+      {gameMode !== "perpetual" && <HeirGoalPanel gender={character.gender} path={heirPath}
+        heirs={children} onChange={setHeirPath} />}
+
       {isLoveQuest && (
         <LoveQuestPanel
           state={loveQuest}
@@ -2568,6 +2597,7 @@ Death occurred at: ${new Date().toLocaleString()}
           fame={fame}
           level={stats.level}
           className={character.class}
+          heirCredit={heirProgress.credited}
           onBeginDynasty={handleBeginDynasty}
           onRetire={handleRetire}
         />

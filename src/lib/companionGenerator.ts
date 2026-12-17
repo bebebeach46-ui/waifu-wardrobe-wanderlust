@@ -616,6 +616,8 @@ export const generateMilestone = (
 export type ChildInfo = {
   name: string;
   gender: "Male" | "Female";
+  /** The champion's role, independent of the child's or partner's gender. */
+  heroRole?: "mothered" | "fathered";
   parentName: string;
   parentRace: string;
   otherParentName: string;
@@ -646,7 +648,8 @@ export const generateChild = (
   playerName: string,
   playerRace: string,
   companionName: string,
-  companionRace: string
+  companionRace: string,
+  heroRole?: "mothered" | "fathered"
 ): ChildInfo => {
   const gender: "Male" | "Female" = Math.random() < 0.5 ? "Male" : "Female";
   const namePool = gender === "Male" ? childNames.male : childNames.female;
@@ -668,6 +671,7 @@ export const generateChild = (
     otherParentName: companionName,
     otherParentRace: companionRace,
     bornAt: Date.now(),
+    heroRole,
     traits: selectedTraits
   };
 };

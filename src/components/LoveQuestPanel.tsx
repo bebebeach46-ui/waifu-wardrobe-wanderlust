@@ -16,12 +16,13 @@ interface LoveQuestPanelProps {
   fame: number;
   level: number;
   className: string;
+  heirCredit?: number;
   onBeginDynasty: () => void;
   onRetire: () => void;
 }
 
-const LoveQuestPanel = ({ state, soulmate, children, fame, level, className, onBeginDynasty, onRetire }: LoveQuestPanelProps) => {
-  const dynasty = getDynastyProgress(className, fame, level, children.length);
+const LoveQuestPanel = ({ state, soulmate, children, fame, level, className, heirCredit = children.length, onBeginDynasty, onRetire }: LoveQuestPanelProps) => {
+  const dynasty = getDynastyProgress(className, fame, level, heirCredit);
   const firstChild = children[0];
 
   return (
@@ -69,7 +70,7 @@ const LoveQuestPanel = ({ state, soulmate, children, fame, level, className, onB
           <div className="grid grid-cols-3 gap-1.5 text-center text-xs">
             <div className={`rounded p-2 ${dynasty.heirsReady ? "bg-primary/15 text-primary" : "bg-muted"}`}>
               <Baby className="h-3.5 w-3.5 mx-auto mb-1" />
-              <div className="font-bold">{Math.min(children.length, DYNASTY_HEIR_GOAL)}/{DYNASTY_HEIR_GOAL}</div>
+              <div className="font-bold">{Math.min(heirCredit, DYNASTY_HEIR_GOAL)}/{DYNASTY_HEIR_GOAL}</div>
               <div className="text-[10px] text-muted-foreground">heirs</div>
             </div>
             <div className={`rounded p-2 ${dynasty.fameReady ? "bg-primary/15 text-primary" : "bg-muted"}`}>
@@ -83,7 +84,7 @@ const LoveQuestPanel = ({ state, soulmate, children, fame, level, className, onB
               <div className="text-[10px] text-muted-foreground">retirement</div>
             </div>
           </div>
-          <Progress value={(Math.min(children.length, DYNASTY_HEIR_GOAL) / DYNASTY_HEIR_GOAL) * 100} className="h-1.5" />
+          <Progress value={(Math.min(heirCredit, DYNASTY_HEIR_GOAL) / DYNASTY_HEIR_GOAL) * 100} className="h-1.5" />
           <Button onClick={onRetire} disabled={!dynasty.canRetire || !firstChild} className="w-full" size="sm">
             <Crown className="h-4 w-4 mr-1" />
             {dynasty.canRetire ? `Retire & send ${firstChild?.name} into the world` : "Dynasty requirements not yet met"}

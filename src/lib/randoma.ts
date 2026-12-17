@@ -1,4 +1,4 @@
-/** Hidden Randoma state is saved, never presented as a confirmed identity. */
+/** Hidden during play; only Campaign death morgues may confirm a Randoma. */
 export interface RandomaMask {
   sincerity: number;
   clue?: string;
@@ -75,4 +75,23 @@ export function resolveRandomaBond(companion: {
 
 export function randomaPlotMultiplier(companion: { relationship: number; randoma?: RandomaMask }): number {
   return companion.randoma && companion.relationship <= -5 ? 1 + (1 - companion.randoma.sincerity) * 0.75 : 1;
+}
+
+export interface RandomaRecord {
+  name: string;
+  race?: string;
+  class?: string;
+  relationship: number;
+}
+
+/** Explicitly gated so victories, Perpetual and LoveQuest retain uncertainty. */
+export function buildRandomaMorgue(mode: string, kind: string, records: RandomaRecord[],
+  killer?: string | null, saves: Record<string, number> = {}): string {
+  if (mode !== "campaign" || kind !== "death" || !records.length) return "";
+  return "\n\nR — RANDOMA REVEALED AFTER THE FALL\n" + records.map(c => {
+    const actions = [c.name === killer ? "Fatal nemesis plot" : "",
+      saves[c.name] ? `Foiled ${saves[c.name]} hostile plots` : ""].filter(Boolean);
+    return `R ${c.name} (${c.race || "Unknown species"}${c.class ? ` ${c.class}` : ""}, bond ${c.relationship})` +
+      (actions.length ? ` — ${actions.join("; ")}` : " — Walked among your companions; no fatal plot attributed.");
+  }).join("\n");
 }

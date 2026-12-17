@@ -1,5 +1,6 @@
 import { TravelState, Area } from "./locationSystem";
  import { EncounterPreference } from "./companionEncounterSystem";
+import { questRankDifficultyBonus, performanceDifficultyPenalty, scaleQuestFame } from "./difficultyScaling";
 
 // Quest rank system (1-10)
 export interface QuestRank {
@@ -171,7 +172,8 @@ export const calculateQuestRank = (
   playerLevel: number,
   regionDangerLevel: number,
   areaDangerMod: number,
-  fame: number = 0
+  fame: number = 0,
+  difficulty: number = 1
 ): QuestRank => {
   const fameBonus = getFameLevelBonus(fame);
   const effectiveLevel = playerLevel + fameBonus;
@@ -184,7 +186,7 @@ export const calculateQuestRank = (
   
   // Core rank: level-driven floor
   const levelFloor = Math.max(1, Math.floor(playerLevel / 8));
-  let baseRank = levelFloor + dangerBonus;
+  let baseRank = levelFloor + dangerBonus + questRankDifficultyBonus(difficulty);
   
   // Gentle variance: -1 to +1 (no wild swings)
   const variance = Math.floor(Math.random() * 3) - 1;
@@ -225,7 +227,7 @@ export const generateQuest = (
   const areaDangerMod = travelState?.currentArea?.dangerModifier || 0;
   
   // Calculate quest rank (fame eases access to higher ranks)
-  const rank = calculateQuestRank(level, regionDanger, areaDangerMod, fame);
+  const rank = calculateQuestRank(level, regionDanger, areaDangerMod, fame, worldData.difficulty ?? 2);
   
   // Select quest type based on area features
   const questTypes = Object.keys(questTemplates) as (keyof typeof questTemplates)[];
@@ -314,14 +316,18 @@ export const rollQuestPerformance = (
   questRank: number,
   woundsTaken: number,
   fame: number,
-  criticalHit: boolean
+  criticalHit: boolean,
+  difficulty: number = 1
 ): QuestPerformanceGrade => {
+  const result = (grade: number) => ({ ...performanceGrades[grade],
+    fameGain: scaleQuestFame(performanceGrades[grade].fameGain, difficulty, questRank) });
   // Expected rank for this player level
   const expectedRank = Math.max(1, Math.ceil(playerLevel / 5));
   const rankGap = questRank - expectedRank;
   
   // Base roll: random 0-100 — this is the core randomness
   let roll = Math.random() * 100;
+  roll -= performanceDifficultyPenalty(difficulty, questRank);
   
   // Experience bonus: scales with level, meaningful even at level 1
   // Level 1: +5, Level 5: +15, Level 10: +22, Level 20: +30 (cap)
@@ -355,12 +361,12 @@ export const rollQuestPerformance = (
   
   // Failure chance: quests well above your level can outright fail
   if (rankGap >= 3 && Math.random() < rankGap * 0.08) {
-    return performanceGrades[0]; // Failed
+    return result(0); // Failed
   }
   
   // Small random failure chance (1%) — bad luck happens
   if (Math.random() < 0.01) {
-    return performanceGrades[Math.floor(Math.random() * 2)]; // 0 or 1
+    return result(Math.floor(Math.random() * 2)); // 0 or 1
   }
   
   // Map roll to grade — thresholds designed so level 1 averages ~grade 3-4
@@ -377,7 +383,7 @@ export const rollQuestPerformance = (
   else if (roll < 120) grade = 9; // Masterful
   else grade = 10;                // Exceptional (rare!)
   
-  return performanceGrades[grade];
+  return result(grade);
 };
 
 /**
