@@ -181,6 +181,10 @@ const GameScreen = ({ worldData, saveSlot, onBack }: GameScreenProps) => {
   const [reserveCompanions, setReserveCompanions] = useState<Companion[]>(() =>
     isLoveQuest && loveQuest.stage !== "succession" ? [] : savedData?.reserveCompanions || []
   );
+  for (const c of reserveCompanions) {
+    if (c.randoma) rememberedRandoma.set(c.name, { name: c.name, race: c.race, class: c.class, relationship: c.relationship });
+  }
+  randomaHistoryRef.current = [...rememberedRandoma.values()];
   const [uniqueHeirMothers, setUniqueHeirMothers] = useState<string[]>(() => savedData?.uniqueHeirMothers || []);
   const [favoriteCompanionName, setFavoriteCompanionName] = useState<string | null>(() => savedData?.favoriteCompanionName || null);
   const [rivalries, setRivalries] = useState<Rivalry[]>(() => savedData?.rivalries || []);
@@ -2053,6 +2057,8 @@ Death occurred at: ${new Date().toLocaleString()}
     setHasOffspring(false);
     setOffspringData(null);
     setChildren([]);
+    setHeirPath("balanced");
+    randomaHistoryRef.current = [];
     setRunStats(EMPTY_RUN_STATS);
     setKillerName(null);
     setRomanceDiary([]);
